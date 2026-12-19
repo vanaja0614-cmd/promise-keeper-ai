@@ -1,0 +1,54 @@
+:root {
+  color-scheme: dark;
+
+  --color-background: #050706;
+  --color-sidebar: #0c110e;
+  --color-card: #111a14;
+  --color-card-hover: #16221a;
+  --color-primary: #00e676;
+  --color-secondary: #20c878;
+  --color-text: #ffffff;
+  --color-text-secondary: #a5aea8;
+  --color-text-muted: #737e76;
+  --color-border: #202c24;
+  --color-border-strong: #2b3a30;
+  --color-primary-soft: rgb(0 230 118 / 10%);
+  --color-overlay: rgb(0 0 0 / 65%);
+
+  --font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.375rem;
+  --font-size-2xl: 1.75rem;
+  --font-size-3xl: 2.25rem;
+  --line-height-body: 1.55;
+  --line-height-heading: 1.2;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+  --radius-full: 999px;
+
+  --shadow-card: 0 16px 40px rgb(0 0 0 / 18%);
+  --shadow-popover: 0 20px 60px rgb(0 0 0 / 32%);
+  --transition-fast: 140ms ease;
+  --transition-standard: 220ms ease;
+
+  --sidebar-width: 264px;
+  --content-max-width: 1440px;
+}
