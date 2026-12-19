@@ -8,4 +8,8 @@ yarn-debug.log*
 # Environment & secrets
 .env
 .env.*
+.env*
 !.env.example
+
+.vercel
+.vercel.local
