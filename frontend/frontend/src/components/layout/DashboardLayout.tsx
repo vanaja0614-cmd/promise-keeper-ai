@@ -16,6 +16,7 @@ const pageTitles: Record<string, string> = {
   "/insights": "Operational Insights",
   "/memory": "Hindsight Memory Center",
   "/settings": "Settings",
+  "/admin": "Admin",
 };
 
 export function DashboardLayout() {

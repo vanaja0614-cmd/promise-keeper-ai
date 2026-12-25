@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../services/api";
+import { subscribeWorkspaceChange } from "../services/workspaceSync";
 import { useAuth } from "./AuthContext";
 
 export type CommitmentStatus = "Pending" | "In Progress" | "Fulfilled" | "Failed" | "Insufficient Evidence" | "Overdue";
@@ -110,7 +111,7 @@ type AppState = {
   setSelectedCustomerId: (id: string) => void;
   isWorkspaceLoading: boolean;
   workspaceError: string | null;
-  refreshWorkspace: () => Promise<void>;
+  refreshWorkspace: (silent?: boolean) => Promise<void>;
   loadTicketMessages: (ticketId: string) => Promise<void>;
   draftAISupportReply: (customerId: string, message: string) => Promise<string>;
   recallMemories: (category: string, department?: string, customerId?: string, queryText?: string) => Promise<Memory[]>;
@@ -199,10 +200,12 @@ export function PromiseKeeperProvider({ children }: { children: ReactNode }) {
   const [selectedCustomerId, setSelectedCustomerId] = useState("C-1042");
   const [isWorkspaceLoading, setIsWorkspaceLoading] = useState<boolean>(backendMode);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const refreshingRef = useRef(false);
 
-  const refreshWorkspace = useCallback(async () => {
-    if (!backendMode || !token) return;
-    setIsWorkspaceLoading(true);
+  const refreshWorkspace = useCallback(async (silent = false) => {
+    if (!backendMode || !token || refreshingRef.current) return;
+    refreshingRef.current = true;
+    if (!silent) setIsWorkspaceLoading(true);
     setWorkspaceError(null);
     try {
       const [
@@ -259,6 +262,7 @@ export function PromiseKeeperProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       setWorkspaceError(err instanceof Error ? err.message : "Failed to load workspace data from backend.");
     } finally {
+      refreshingRef.current = false;
       setIsWorkspaceLoading(false);
     }
   }, [backendMode, token, selectedCustomerId]);
@@ -277,6 +281,28 @@ export function PromiseKeeperProvider({ children }: { children: ReactNode }) {
     }
     void refreshWorkspace();
   }, [backendMode, token]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!backendMode || !token) return;
+    let active = true;
+    const sync = () => {
+      if (active && !document.hidden) void refreshWorkspace(true);
+    };
+    const onVisibility = () => {
+      if (!document.hidden) sync();
+    };
+    const unsubscribe = subscribeWorkspaceChange(sync);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
+    const interval = window.setInterval(sync, 10000);
+    return () => {
+      active = false;
+      unsubscribe();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+      window.clearInterval(interval);
+    };
+  }, [backendMode, token, refreshWorkspace]);
 
   useEffect(() => {
     if (!backendMode) {

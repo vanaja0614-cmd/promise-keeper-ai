@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { RefreshCw, Save, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { usePromiseKeeper } from "../context/PromiseKeeperContext";
 import { api } from "../services/api";
+import { broadcastWorkspaceChange } from "../services/workspaceSync";
 
 type AdminUser = {
   id: number;
@@ -38,6 +40,59 @@ type AdminData = {
   errors: string[];
 };
 
+type EntityKind = "commitment" | "ticket" | "order" | "customer";
+type FieldSpec = {
+  key: string;
+  label: string;
+  options?: string[];
+};
+
+const entityConfig: Record<EntityKind, { label: string; method: "patch" | "put"; path: (id: string) => string; fields: FieldSpec[] }> = {
+  commitment: {
+    label: "Commitments",
+    method: "patch",
+    path: (id) => `/api/v1/commitments/${encodeURIComponent(id)}`,
+    fields: [
+      { key: "status", label: "Status", options: ["Pending", "In Progress", "Overdue"] },
+      { key: "owner", label: "Owner" },
+      { key: "department", label: "Department", options: ["Logistics", "Customer Care", "Billing"] },
+      { key: "promise", label: "Promise" },
+    ],
+  },
+  ticket: {
+    label: "Tickets",
+    method: "patch",
+    path: (id) => `/api/v1/tickets/${encodeURIComponent(id)}`,
+    fields: [
+      { key: "status", label: "Status", options: ["Open", "In Progress", "Resolved"] },
+      { key: "priority", label: "Priority", options: ["Low", "Medium", "High"] },
+    ],
+  },
+  order: {
+    label: "Orders",
+    method: "patch",
+    path: (id) => `/api/v1/orders/${encodeURIComponent(id)}`,
+    fields: [
+      { key: "delivery_status", label: "Delivery status", options: ["Delivered", "In Transit", "Delayed", "Refunded", "Processing"] },
+      { key: "refund_status", label: "Refund status", options: ["None", "Requested", "Approved", "Completed"] },
+      { key: "replacement_status", label: "Replacement status", options: ["None", "Requested", "Shipped"] },
+    ],
+  },
+  customer: {
+    label: "Customers",
+    method: "put",
+    path: (id) => `/api/customers/${encodeURIComponent(id)}`,
+    fields: [
+      { key: "name", label: "Name" },
+      { key: "email", label: "Email" },
+      { key: "phone", label: "Phone" },
+      { key: "location", label: "Location" },
+      { key: "segment", label: "Segment", options: ["Regular", "Premium"] },
+      { key: "risk", label: "Risk", options: ["Low", "Medium", "High"] },
+    ],
+  },
+};
+
 function formatTimestamp(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
@@ -45,9 +100,16 @@ function formatTimestamp(value: string) {
 
 export function AdminPage() {
   const { backendMode, user } = useAuth();
+  const workspace = usePromiseKeeper();
   const isAdmin = backendMode && user?.role === "admin";
   const [data, setData] = useState<AdminData | null>(null);
   const [loading, setLoading] = useState(false);
+  const [entity, setEntity] = useState<EntityKind>("commitment");
+  const [selectedId, setSelectedId] = useState("");
+  const [form, setForm] = useState<Record<string, string>>({});
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,6 +150,45 @@ export function AdminPage() {
     if (isAdmin) void load();
   }, [isAdmin, load]);
 
+  const records = useMemo<Array<{ id: string; label: string; values: Record<string, string> }>>(() => {
+    switch (entity) {
+      case "commitment":
+        return workspace.commitments.map((item) => ({ id: item.id, label: `${item.id} · ${item.promise.slice(0, 64)}`, values: {
+          status: item.status, owner: item.owner, department: item.department, promise: item.promise,
+        } }));
+      case "ticket":
+        return workspace.tickets.map((item) => ({ id: item.id, label: `${item.id} · ${item.description.slice(0, 64)}`, values: {
+          status: item.status, priority: item.priority,
+        } }));
+      case "order":
+        return workspace.orders.map((item) => ({ id: item.id, label: `${item.id} · ${item.items.join(", ")}`, values: {
+          delivery_status: item.status, refund_status: item.refundStatus, replacement_status: item.replacementStatus,
+        } }));
+      case "customer":
+        return workspace.customers.map((item) => ({ id: item.id, label: `${item.id} · ${item.name}`, values: {
+          name: item.name, email: item.email, phone: item.phone, location: item.location, segment: item.segment, risk: item.risk,
+        } }));
+    }
+  }, [entity, workspace.commitments, workspace.tickets, workspace.orders, workspace.customers]);
+
+  const selected = records.find((record) => record.id === selectedId) ?? records[0] ?? null;
+
+  useEffect(() => {
+    if (!selected) {
+      setSelectedId("");
+      setForm({});
+      setDirty(false);
+      return;
+    }
+    if (selected.id !== selectedId) {
+      setSelectedId(selected.id);
+      setForm(selected.values);
+      setDirty(false);
+    } else if (!dirty) {
+      setForm(selected.values);
+    }
+  }, [selected, selectedId, dirty]);
+
   if (!isAdmin) {
     return (
       <div className="screen-stack">
@@ -108,13 +209,43 @@ export function AdminPage() {
           </div>
           <p className="empty-copy">
             {backendMode
-              ? `Your current role is "${user?.role ?? "unknown"}". Backend admin endpoints enforce this role; sign in with an administrator account to view users, database health, and the audit trail.`
+              ? `Your current role is "${user?.role ?? "unknown"}". Backend admin endpoints enforce this role; sign in with an administrator account to manage records, database health, and the audit trail.`
               : "Administrator controls require backend mode (VITE_API_MODE=backend)."}
           </p>
         </article>
       </div>
     );
   }
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selected) return;
+    const config = entityConfig[entity];
+    const payload: Record<string, string> = {};
+    for (const field of config.fields) {
+      const next = (form[field.key] ?? "").trim();
+      if (next !== (selected.values[field.key] ?? "").trim()) payload[field.key] = next;
+    }
+    if (!Object.keys(payload).length) {
+      setSaveNotice({ ok: true, text: "No changes to save." });
+      return;
+    }
+
+    setSaving(true);
+    setSaveNotice(null);
+    try {
+      await api[config.method](config.path(selected.id), payload);
+      setDirty(false);
+      broadcastWorkspaceChange();
+      await workspace.refreshWorkspace(true);
+      await load();
+      setSaveNotice({ ok: true, text: "Saved to the backend — changes are now reflected across the workspace." });
+    } catch (err) {
+      setSaveNotice({ ok: false, text: err instanceof Error ? err.message : "Unable to save changes." });
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const adminCount = data?.users.filter((entry) => entry.role === "admin").length ?? 0;
 
@@ -124,7 +255,7 @@ export function AdminPage() {
         <div>
           <p>Administration</p>
           <h2>Workspace Admin</h2>
-          <span>Accounts, database health, and audit activity from the live backend.</span>
+          <span>Edit backend records here; changes refresh every connected frontend view.</span>
         </div>
         <button type="button" className="soft-button" onClick={() => void load()} disabled={loading}>
           <RefreshCw size={14} />
@@ -164,6 +295,76 @@ export function AdminPage() {
           <p>{data?.health?.status === "connected" ? "Database connected" : data?.health?.status ?? "Checking health…"}</p>
         </article>
       </section>
+
+      <article className="surface-panel">
+        <div className="panel-heading">
+          <div>
+            <span>BACKEND CONTROL PANEL</span>
+            <h3>Update live records</h3>
+          </div>
+          <ShieldCheck size={17} />
+        </div>
+        <div className="segmented" style={{ marginBottom: 16 }}>
+          {(Object.keys(entityConfig) as EntityKind[]).map((kind) => (
+            <button key={kind} type="button" className={entity === kind ? "active" : ""} onClick={() => {
+              setEntity(kind);
+              setSelectedId("");
+              setForm({});
+              setDirty(false);
+              setSaveNotice(null);
+            }}>
+              {entityConfig[kind].label}
+            </button>
+          ))}
+        </div>
+        {selected ? (
+          <form onSubmit={save} className="form-grid">
+            <label>
+              Record
+              <select value={selected.id} onChange={(e) => {
+                setSelectedId(e.target.value);
+                setDirty(false);
+              }}>
+                {records.map((record) => <option key={record.id} value={record.id}>{record.label}</option>)}
+              </select>
+            </label>
+            {entityConfig[entity].fields.map((field) => (
+              <label key={field.key}>
+                {field.label}
+                {field.options ? (
+                  <select
+                    value={form[field.key] ?? ""}
+                    onChange={(e) => {
+                      setForm((current) => ({ ...current, [field.key]: e.target.value }));
+                      setDirty(true);
+                    }}
+                  >
+                    {!field.options.includes(form[field.key] ?? "") && <option value={form[field.key] ?? ""}>{form[field.key]}</option>}
+                    {field.options.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={form[field.key] ?? ""}
+                    onChange={(e) => {
+                      setForm((current) => ({ ...current, [field.key]: e.target.value }));
+                      setDirty(true);
+                    }}
+                    required={field.key === "name" || field.key === "email"}
+                  />
+                )}
+              </label>
+            ))}
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <button type="submit" className="primary-button" disabled={saving}>
+                <Save size={14} />
+                {saving ? "Saving…" : "Save to backend"}
+              </button>
+              {saveNotice && <span className="empty-copy" style={{ color: saveNotice.ok ? "#50674A" : "#B3402F" }}>{saveNotice.text}</span>}
+            </div>
+          </form>
+        ) : <p className="empty-copy">No records available for this section.</p>}
+      </article>
 
       <section className="dashboard-grid">
         <article className="surface-panel">
