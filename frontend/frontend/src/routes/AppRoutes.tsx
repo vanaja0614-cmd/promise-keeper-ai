@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { LoginPage, SettingsPage } from "../pages/LoginSettings";
 import { DashboardPage, SupportPage, CustomerProfilesPage, OrdersPage, CommitmentsPage, NotFoundPage } from "../pages/AllPages";
 import { WorkflowPage, MemoryCenterPage, ResolutionIntelligencePage, OperationalInsightsPage } from "../pages/WorkflowPages";
+import { AdminPage } from "../pages/Admin";
 
 function ProtectedRoute() {
   const { backendMode, isAuthenticated, isLoading } = useAuth();
@@ -51,6 +52,7 @@ export function AppRoutes() {
             <Route path="insights" element={<OperationalInsightsPage />} />
             <Route path="memory" element={<MemoryCenterPage />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route path="admin" element={<AdminPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>

@@ -20,9 +20,9 @@ export function LoginPage() {
 
   useEffect(() => {
     if (backendMode && isAuthenticated) {
-      navigate("/dashboard", { replace: true });
+      navigate(destination, { replace: true });
     }
-  }, [backendMode, isAuthenticated, navigate]);
+  }, [backendMode, isAuthenticated, navigate, destination]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
